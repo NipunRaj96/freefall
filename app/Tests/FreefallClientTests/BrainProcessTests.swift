@@ -269,6 +269,7 @@ import Testing
         let dir = home.appendingPathComponent(".freefall")
         #expect(!FileManager.default.fileExists(atPath: dir.path))
         let out = b.start(host: "127.0.0.1", port: freePort(), providerSpec: "fake:demo", keys: ["OPENAI_API_KEY": ""])
+        defer { b.stop() }
         #expect(out == .started, "log: \(b.logTail())")
         let attrs = try FileManager.default.attributesOfItem(atPath: dir.path)
         #expect((attrs[.posixPermissions] as? Int) == 0o700, "the brain's folder must stay private")
@@ -276,7 +277,6 @@ import Testing
         let real = try #require(realpath(dir.path, nil))  // /var/folders -> /private/var/folders
         defer { free(real) }
         #expect(currentDirectory(of: pid) == String(cString: real))
-        b.stop()
     }
 
     @Test func folderThatCannotBeCreatedStopsSetupAndSaysWhy() throws {
