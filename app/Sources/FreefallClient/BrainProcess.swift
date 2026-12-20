@@ -41,7 +41,8 @@ public final class BrainProcess {
     public var install: BrainLaunch.Install? = BrainProcess.readInstall()
     public var bundlePath = Bundle.main.bundlePath
     public var logURL = BrainProcess.defaultLogURL
-    public var workingDirectory = BrainProcess.defaultWorkingDirectory
+    /// The brain runs in `home`/.freefall. Tests point it elsewhere.
+    public var home = FileManager.default.homeDirectoryForCurrentUser
     public var baseEnvironment = ProcessInfo.processInfo.environment
     let queue = DispatchQueue(label: "ai.freefall.brain")
 
@@ -52,14 +53,15 @@ public final class BrainProcess {
         return dir.appendingPathComponent("brain.log")
     }
 
-    /// ~/.freefall, the brain's working directory. Opened from Finder the app
-    /// runs in "/", so without this a relative path in the brain's config
-    /// (`runs_dir = "runs"` with `log_sessions`) points at the read-only
-    /// system volume and every app session fails.
-    public static var defaultWorkingDirectory: URL {
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".freefall")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
+    /// `home`/.freefall, the brain's working directory, created 0700 when
+    /// missing. Opened from Finder the app runs in "/", so without this a
+    /// relative path in the brain's config (`runs_dir = "runs"` with
+    /// `log_sessions`) points at the read-only system volume and every app
+    /// session fails.
+    public static func workingDirectory(home: URL) throws -> URL {
+        let dir = home.appendingPathComponent(".freefall")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
         return dir
     }
 
@@ -241,6 +243,13 @@ public final class BrainProcess {
 
     func start(host: String, port: Int, requested: Int? = nil, providerSpec: String, arguments: [String] = [],
                keys: [String: String]) -> Outcome {
+        let folder: URL
+        do {
+            folder = try Self.workingDirectory(home: home)
+        } catch {
+            return .failed("Could not create the brain's folder \(home.appendingPathComponent(".freefall").path): "
+                + error.localizedDescription)
+        }
         let cmd: BrainLaunch.Command
         do {
             cmd = try BrainLaunch.command(
@@ -254,7 +263,7 @@ public final class BrainProcess {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: cmd.executable)
         p.arguments = cmd.arguments
-        p.currentDirectoryURL = workingDirectory
+        p.currentDirectoryURL = folder
         let token = BrainLaunch.newOwnerToken()
         p.environment = BrainLaunch.childEnvironment(base: baseEnvironment, keys: keys, ownerToken: token)
         let log = logURL
